@@ -16,6 +16,14 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// ProblemDetails defines model for ProblemDetails.
+type ProblemDetails struct {
+	Detail *string `json:"detail,omitempty"`
+	Status int     `json:"status"`
+	Title  string  `json:"title"`
+	Type   *string `json:"type,omitempty"`
+}
+
 // Todo defines model for Todo.
 type Todo struct {
 	Completed   bool                `json:"completed"`
@@ -31,6 +39,9 @@ type Todo struct {
 type TodoList struct {
 	Todos []Todo `json:"todos"`
 }
+
+// Problem defines model for Problem.
+type Problem = ProblemDetails
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -187,6 +198,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type ProblemApplicationProblemPlusJSONResponse ProblemDetails
+
 type ListTodosRequestObject struct {
 }
 
@@ -204,6 +217,23 @@ func (response ListTodos200JSONResponse) VisitListTodosResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTodosdefaultApplicationProblemPlusJSONResponse struct {
+	Body       ProblemDetails
+	StatusCode int
+}
+
+func (response ListTodosdefaultApplicationProblemPlusJSONResponse) VisitListTodosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
 	_, err := buf.WriteTo(w)
 	return err
 }
