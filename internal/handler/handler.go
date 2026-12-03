@@ -2,6 +2,8 @@
 package handler
 
 import (
+	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 
@@ -12,5 +14,36 @@ import (
 func New(logger *slog.Logger, db Pinger, todos TodoService) http.Handler {
 	mux := http.NewServeMux()
 	registerHealth(mux, logger, db)
-	return oapigen.HandlerFromMux(oapigen.NewStrictHandler(&todoHandler{todos: todos}, nil), mux)
+
+	strict := oapigen.NewStrictHandlerWithOptions(
+		&todoHandler{todos: todos},
+		nil,
+		oapigen.StrictHTTPServerOptions{
+			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				// Log the cause; don't expose internal details to the client.
+				logger.Error("API request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+				writeProblem(w, http.StatusInternalServerError, "")
+			},
+		},
+	)
+	return oapigen.HandlerFromMux(strict, mux)
+}
+
+func writeProblem(w http.ResponseWriter, status int, detail string) {
+	p := oapigen.ProblemDetails{
+		Status: status,
+		Title:  http.StatusText(status),
+	}
+	if detail != "" {
+		p.Detail = &detail
+	}
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(p); err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError),
+			http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
 }
