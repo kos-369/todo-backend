@@ -25,7 +25,7 @@ func TestTodoServiceList(t *testing.T) {
 		want := []todo.Todo{{ID: 2, Title: "new"}, {ID: 1, Title: "old"}}
 		svc := service.NewTodoService(fakeTodoRepository{todos: want})
 
-		got, err := svc.List(context.Background())
+		got, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestTodoServiceList(t *testing.T) {
 		repoErr := errors.New("connection refused")
 		svc := service.NewTodoService(fakeTodoRepository{err: repoErr})
 
-		_, err := svc.List(context.Background())
+		_, err := svc.List(t.Context())
 		if !errors.Is(err, repoErr) {
 			t.Errorf("err = %v, want %v", err, repoErr)
 		}

@@ -33,6 +33,32 @@ func (r *TodoRepository) List(ctx context.Context) ([]todo.Todo, error) {
 	return todos, nil
 }
 
+// Create inserts a new todo and returns it with the DB-assigned fields populated.
+func (r *TodoRepository) Create(ctx context.Context, t todo.Todo) (todo.Todo, error) {
+	params := sqlcgen.CreateTodoParams{
+		Title: t.Title,
+	}
+	if t.Description != nil {
+		params.Description = sql.NullString{String: *t.Description, Valid: true}
+	}
+	if t.DueDate != nil {
+		params.DueDate = sql.NullTime{Time: *t.DueDate, Valid: true}
+	}
+	res, err := r.q.CreateTodo(ctx, params)
+	if err != nil {
+		return todo.Todo{}, fmt.Errorf("create todo: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return todo.Todo{}, fmt.Errorf("create todo: last insert id: %w", err)
+	}
+	row, err := r.q.GetTodo(ctx, uint64(id))
+	if err != nil {
+		return todo.Todo{}, fmt.Errorf("create todo: get created todo: %w", err)
+	}
+	return toTodo(row), nil
+}
+
 // toTodo converts a sqlc row into the domain model.
 func toTodo(r sqlcgen.Todo) todo.Todo {
 	t := todo.Todo{

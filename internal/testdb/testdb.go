@@ -3,7 +3,6 @@
 package testdb
 
 import (
-	"context"
 	"database/sql"
 	"testing"
 
@@ -24,7 +23,7 @@ func New(t *testing.T) *sql.DB {
 	if testing.Short() {
 		t.Skip("needs Docker")
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	ctr, err := tcmysql.Run(ctx, "mysql:8.4",
 		tcmysql.WithDatabase("todo"),

@@ -7,7 +7,44 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
+
+const createTodo = `-- name: CreateTodo :execresult
+INSERT INTO todos (title, description, due_date)
+VALUES (?, ?, ?)
+`
+
+type CreateTodoParams struct {
+	Title       string
+	Description sql.NullString
+	DueDate     sql.NullTime
+}
+
+func (q *Queries) CreateTodo(ctx context.Context, arg CreateTodoParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, createTodo, arg.Title, arg.Description, arg.DueDate)
+}
+
+const getTodo = `-- name: GetTodo :one
+SELECT id, title, description, completed, due_date, created_at, updated_at
+FROM todos
+WHERE id = ?
+`
+
+func (q *Queries) GetTodo(ctx context.Context, id uint64) (Todo, error) {
+	row := q.db.QueryRowContext(ctx, getTodo, id)
+	var i Todo
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Completed,
+		&i.DueDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
 
 const listTodos = `-- name: ListTodos :many
 SELECT id, title, description, completed, due_date, created_at, updated_at

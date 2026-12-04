@@ -25,7 +25,7 @@ func TestRunGracefulShutdown(t *testing.T) {
 		fmt.Fprintln(w, "done")
 	})
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
