@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -13,7 +12,7 @@ import (
 func TestTodoRepositoryList(t *testing.T) {
 	db := testdb.New(t)
 	repo := repository.NewTodoRepository(db)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	got, err := repo.List(ctx)
 	if err != nil {
@@ -59,7 +58,7 @@ func TestTodoRepositoryList(t *testing.T) {
 func TestTodoRepositoryCreate(t *testing.T) {
 	db := testdb.New(t)
 	repo := repository.NewTodoRepository(db)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	memo := "memo"
 	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
