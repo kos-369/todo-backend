@@ -19,6 +19,9 @@ func New(logger *slog.Logger, db Pinger, todos TodoService) http.Handler {
 		&todoHandler{todos: todos},
 		nil,
 		oapigen.StrictHTTPServerOptions{
+			RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+				writeProblem(w, http.StatusBadRequest, "invalid request body")
+			},
 			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 				// Log the cause; don't expose internal details to the client.
 				logger.Error("API request failed", "method", r.Method, "path", r.URL.Path, "error", err)

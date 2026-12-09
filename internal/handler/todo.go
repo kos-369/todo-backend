@@ -2,6 +2,9 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
@@ -12,6 +15,7 @@ import (
 // TodoService is the part of service.TodoService the handler needs.
 type TodoService interface {
 	List(ctx context.Context) ([]todo.Todo, error)
+	Create(ctx context.Context, title string, description *string, dueDate *time.Time) (todo.Todo, error)
 }
 
 // todoHandler implements the todo operations of oapigen.StrictServerInterface.
@@ -30,6 +34,29 @@ func (h *todoHandler) ListTodos(ctx context.Context, _ oapigen.ListTodosRequestO
 		res = append(res, toAPITodo(t))
 	}
 	return oapigen.ListTodos200JSONResponse{Todos: res}, nil
+}
+
+func (h *todoHandler) CreateTodo(ctx context.Context, request oapigen.CreateTodoRequestObject) (oapigen.CreateTodoResponseObject, error) {
+	var dueDate *time.Time
+	if request.Body.DueDate != nil {
+		d := request.Body.DueDate.Time
+		dueDate = &d
+	}
+	created, err := h.todos.Create(ctx, request.Body.Title, request.Body.Description, dueDate)
+	if errors.Is(err, todo.ErrInvalidTitle) {
+		detail := err.Error()
+		return oapigen.CreateTodo400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: oapigen.ProblemApplicationProblemPlusJSONResponse{
+				Status: http.StatusBadRequest,
+				Title:  http.StatusText(http.StatusBadRequest),
+				Detail: &detail,
+			},
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return oapigen.CreateTodo201JSONResponse(toAPITodo(created)), nil
 }
 
 func toAPITodo(t todo.Todo) oapigen.Todo {

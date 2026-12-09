@@ -19,12 +19,19 @@ import (
 
 // fakeTodoService returns fixed results, standing in for the service.
 type fakeTodoService struct {
-	todos []todo.Todo
-	err   error
+	todos        []todo.Todo
+	created      todo.Todo
+	err          error
+	createCalled bool
 }
 
-func (f fakeTodoService) List(context.Context) ([]todo.Todo, error) {
+func (f *fakeTodoService) List(context.Context) ([]todo.Todo, error) {
 	return f.todos, f.err
+}
+
+func (f *fakeTodoService) Create(_ context.Context, _ string, _ *string, _ *time.Time) (todo.Todo, error) {
+	f.createCalled = true
+	return f.created, f.err
 }
 
 func TestListTodos(t *testing.T) {
@@ -34,7 +41,7 @@ func TestListTodos(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		svc             fakeTodoService
+		svc             *fakeTodoService
 		wantStatus      int
 		wantContentType string
 		wantBody        string
@@ -42,7 +49,7 @@ func TestListTodos(t *testing.T) {
 	}{
 		{
 			name: "todos",
-			svc: fakeTodoService{todos: []todo.Todo{
+			svc: &fakeTodoService{todos: []todo.Todo{
 				{ID: 2, Title: "new", Description: &memo, Completed: true, DueDate: &due, CreatedAt: created, UpdatedAt: created},
 				{ID: 1, Title: "old", CreatedAt: created, UpdatedAt: created},
 			}},
@@ -57,14 +64,14 @@ func TestListTodos(t *testing.T) {
 		},
 		{
 			name:            "no todos",
-			svc:             fakeTodoService{todos: []todo.Todo{}},
+			svc:             &fakeTodoService{todos: []todo.Todo{}},
 			wantStatus:      http.StatusOK,
 			wantContentType: "application/json",
 			wantBody:        `{"todos": []}`,
 		},
 		{
 			name:            "service error",
-			svc:             fakeTodoService{err: errors.New("connection refused")},
+			svc:             &fakeTodoService{err: errors.New("connection refused")},
 			wantStatus:      http.StatusInternalServerError,
 			wantContentType: "application/problem+json",
 			wantBody:        `{"status": 500, "title": "Internal Server Error"}`,
@@ -88,6 +95,94 @@ func TestListTodos(t *testing.T) {
 				t.Errorf("Content-Type = %q, want %q", got, tt.wantContentType)
 			}
 			assertJSONEqual(t, rec.Body.String(), tt.wantBody)
+			if tt.wantLog == "" && logBuf.Len() > 0 {
+				t.Errorf("unexpected log: %s", logBuf.String())
+			}
+			if tt.wantLog != "" && !strings.Contains(logBuf.String(), tt.wantLog) {
+				t.Errorf("log = %q, want substring %q", logBuf.String(), tt.wantLog)
+			}
+		})
+	}
+}
+
+func TestCreateTodo(t *testing.T) {
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		body            string
+		svc             *fakeTodoService
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+		wantLog         string
+		wantCalled      bool
+	}{
+		{
+			name: "created",
+			body: `{"title": "buy milk", "description": "memo", "dueDate": "2026-12-31"}`,
+			svc: &fakeTodoService{created: todo.Todo{
+				ID: 1, Title: "buy milk", Description: &memo, DueDate: &due,
+				CreatedAt: createdAt, UpdatedAt: createdAt,
+			}},
+			wantStatus:      http.StatusCreated,
+			wantContentType: "application/json",
+			wantBody: `{"id": 1, "title": "buy milk", "description": "memo", "completed": false,
+				"dueDate": "2026-12-31", "createdAt": "2026-01-02T03:04:05Z", "updatedAt": "2026-01-02T03:04:05Z"}`,
+			wantCalled: true,
+		},
+		{
+			name:            "invalid title",
+			body:            `{"title": "   "}`,
+			svc:             &fakeTodoService{err: todo.ErrInvalidTitle},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "title must be 1 to 255 characters"}`,
+			wantCalled:      true,
+		},
+		{
+			name:            "invalid JSON",
+			body:            `{invalid`,
+			svc:             &fakeTodoService{},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "invalid request body"}`,
+			wantCalled:      false,
+		},
+		{
+			name:            "service error",
+			body:            `{"title": "buy milk"}`,
+			svc:             &fakeTodoService{err: errors.New("connection refused")},
+			wantStatus:      http.StatusInternalServerError,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 500, "title": "Internal Server Error"}`,
+			wantLog:         "connection refused",
+			wantCalled:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/todos", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			var logBuf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+			handler.New(logger, nil, tt.svc).ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tt.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.wantContentType)
+			}
+			assertJSONEqual(t, rec.Body.String(), tt.wantBody)
+			if tt.svc.createCalled != tt.wantCalled {
+				t.Errorf("createCalled = %v, want %v", tt.svc.createCalled, tt.wantCalled)
+			}
 			if tt.wantLog == "" && logBuf.Len() > 0 {
 				t.Errorf("unexpected log: %s", logBuf.String())
 			}
