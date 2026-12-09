@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/kos-369/todo-backend/internal/todo"
 )
@@ -11,6 +12,7 @@ import (
 // It is defined here, by the user of the interface, so the service doesn't depend on the repository package.
 type TodoRepository interface {
 	List(ctx context.Context) ([]todo.Todo, error)
+	Create(ctx context.Context, t todo.Todo) (todo.Todo, error)
 }
 
 // TodoService provides the todo use cases.
@@ -26,4 +28,13 @@ func NewTodoService(repo TodoRepository) *TodoService {
 // List returns all todos, newest first.
 func (s *TodoService) List(ctx context.Context) ([]todo.Todo, error) {
 	return s.repo.List(ctx)
+}
+
+// Create validates the inputs via the domain and persists a new todo.
+func (s *TodoService) Create(ctx context.Context, title string, description *string, dueDate *time.Time) (todo.Todo, error) {
+	t, err := todo.New(title, description, dueDate)
+	if err != nil {
+		return todo.Todo{}, err
+	}
+	return s.repo.Create(ctx, t)
 }
