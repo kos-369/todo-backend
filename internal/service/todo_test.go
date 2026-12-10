@@ -14,14 +14,21 @@ import (
 // fakeTodoRepository returns fixed results, standing in for the DB.
 type fakeTodoRepository struct {
 	todos        []todo.Todo
+	todo         todo.Todo
 	created      todo.Todo
 	err          error
+	getID        int64
 	createCalled bool
 	createArg    todo.Todo
 }
 
 func (f fakeTodoRepository) List(context.Context) ([]todo.Todo, error) {
 	return f.todos, f.err
+}
+
+func (f *fakeTodoRepository) Get(_ context.Context, id int64) (todo.Todo, error) {
+	f.getID = id
+	return f.todo, f.err
 }
 
 func (f *fakeTodoRepository) Create(_ context.Context, t todo.Todo) (todo.Todo, error) {
@@ -100,6 +107,34 @@ func TestTodoServiceCreate(t *testing.T) {
 		_, err := svc.Create(t.Context(), "buy milk", nil, nil)
 		if !errors.Is(err, repoErr) {
 			t.Errorf("err = %v, want %v", err, repoErr)
+		}
+	})
+}
+
+func TestTodoServiceGet(t *testing.T) {
+	t.Run("returns the todo from the repository", func(t *testing.T) {
+		want := todo.Todo{ID: 42, Title: "buy milk"}
+		repo := &fakeTodoRepository{todo: want}
+		svc := service.NewTodoService(repo)
+
+		got, err := svc.Get(t.Context(), 42)
+		if err != nil {
+			t.Fatalf("Get() unexpected error: %v", err)
+		}
+		if repo.getID != 42 {
+			t.Errorf("repository.Get id = %d, want 42", repo.getID)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Get() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("returns ErrNotFound when the todo does not exist", func(t *testing.T) {
+		svc := service.NewTodoService(&fakeTodoRepository{err: todo.ErrNotFound})
+
+		_, err := svc.Get(t.Context(), 999)
+		if !errors.Is(err, todo.ErrNotFound) {
+			t.Errorf("err = %v, want %v", err, todo.ErrNotFound)
 		}
 	})
 }

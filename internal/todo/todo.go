@@ -14,6 +14,9 @@ const MaxTitleLength = 255
 // ErrInvalidTitle is returned when a title is empty, whitespace-only, or too long.
 var ErrInvalidTitle = errors.New("title must be 1 to 255 characters")
 
+// ErrNotFound is returned when a requested todo does not exist.
+var ErrNotFound = errors.New("todo not found")
+
 type Todo struct {
 	ID          int64
 	Title       string

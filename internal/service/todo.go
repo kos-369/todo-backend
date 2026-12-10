@@ -12,6 +12,7 @@ import (
 // It is defined here, by the user of the interface, so the service doesn't depend on the repository package.
 type TodoRepository interface {
 	List(ctx context.Context) ([]todo.Todo, error)
+	Get(ctx context.Context, id int64) (todo.Todo, error)
 	Create(ctx context.Context, t todo.Todo) (todo.Todo, error)
 }
 
@@ -28,6 +29,11 @@ func NewTodoService(repo TodoRepository) *TodoService {
 // List returns all todos, newest first.
 func (s *TodoService) List(ctx context.Context) ([]todo.Todo, error) {
 	return s.repo.List(ctx)
+}
+
+// Get returns a single todo by ID, or todo.ErrNotFound if it doesn't exist.
+func (s *TodoService) Get(ctx context.Context, id int64) (todo.Todo, error) {
+	return s.repo.Get(ctx, id)
 }
 
 // Create validates the inputs via the domain and persists a new todo.
