@@ -3,7 +3,7 @@ module github.com/kos-369/todo-backend
 go 1.26.11
 
 require (
-	github.com/go-sql-driver/mysql v1.10.1
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/testcontainers/testcontainers-go v0.45.0
