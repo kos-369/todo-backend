@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/kos-369/todo-backend/internal/repository/internal/sqlcgen"
@@ -31,6 +32,21 @@ func (r *TodoRepository) List(ctx context.Context) ([]todo.Todo, error) {
 		todos = append(todos, toTodo(row))
 	}
 	return todos, nil
+}
+
+// Get returns a single todo by ID, or todo.ErrNotFound if it doesn't exist.
+func (r *TodoRepository) Get(ctx context.Context, id int64) (todo.Todo, error) {
+	if id <= 0 {
+		return todo.Todo{}, todo.ErrNotFound
+	}
+	row, err := r.q.GetTodo(ctx, uint64(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return todo.Todo{}, todo.ErrNotFound
+	}
+	if err != nil {
+		return todo.Todo{}, fmt.Errorf("get todo %d: %w", id, err)
+	}
+	return toTodo(row), nil
 }
 
 // Create inserts a new todo and returns it with the DB-assigned fields populated.
