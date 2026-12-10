@@ -29,7 +29,12 @@ func New(logger *slog.Logger, db Pinger, todos TodoService) http.Handler {
 			},
 		},
 	)
-	return oapigen.HandlerFromMux(strict, mux)
+	return oapigen.HandlerWithOptions(strict, oapigen.StdHTTPServerOptions{
+		BaseRouter: mux,
+		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			writeProblem(w, http.StatusBadRequest, "invalid request parameter")
+		},
+	})
 }
 
 func writeProblem(w http.ResponseWriter, status int, detail string) {
