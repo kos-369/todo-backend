@@ -15,6 +15,7 @@ import (
 // TodoService is the part of service.TodoService the handler needs.
 type TodoService interface {
 	List(ctx context.Context) ([]todo.Todo, error)
+	Get(ctx context.Context, id int64) (todo.Todo, error)
 	Create(ctx context.Context, title string, description *string, dueDate *time.Time) (todo.Todo, error)
 }
 
@@ -34,6 +35,22 @@ func (h *todoHandler) ListTodos(ctx context.Context, _ oapigen.ListTodosRequestO
 		res = append(res, toAPITodo(t))
 	}
 	return oapigen.ListTodos200JSONResponse{Todos: res}, nil
+}
+
+func (h *todoHandler) GetTodo(ctx context.Context, request oapigen.GetTodoRequestObject) (oapigen.GetTodoResponseObject, error) {
+	t, err := h.todos.Get(ctx, request.ID)
+	if errors.Is(err, todo.ErrNotFound) {
+		detail := err.Error()
+		return oapigen.GetTodo404ApplicationProblemPlusJSONResponse{
+			Status: http.StatusNotFound,
+			Title:  http.StatusText(http.StatusNotFound),
+			Detail: &detail,
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return oapigen.GetTodo200JSONResponse(toAPITodo(t)), nil
 }
 
 func (h *todoHandler) CreateTodo(ctx context.Context, request oapigen.CreateTodoRequestObject) (oapigen.CreateTodoResponseObject, error) {

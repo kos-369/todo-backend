@@ -20,13 +20,20 @@ import (
 // fakeTodoService returns fixed results, standing in for the service.
 type fakeTodoService struct {
 	todos        []todo.Todo
+	todo         todo.Todo
 	created      todo.Todo
 	err          error
+	getID        int64
 	createCalled bool
 }
 
 func (f *fakeTodoService) List(context.Context) ([]todo.Todo, error) {
 	return f.todos, f.err
+}
+
+func (f *fakeTodoService) Get(_ context.Context, id int64) (todo.Todo, error) {
+	f.getID = id
+	return f.todo, f.err
 }
 
 func (f *fakeTodoService) Create(_ context.Context, _ string, _ *string, _ *time.Time) (todo.Todo, error) {
@@ -182,6 +189,93 @@ func TestCreateTodo(t *testing.T) {
 			assertJSONEqual(t, rec.Body.String(), tt.wantBody)
 			if tt.svc.createCalled != tt.wantCalled {
 				t.Errorf("createCalled = %v, want %v", tt.svc.createCalled, tt.wantCalled)
+			}
+			if tt.wantLog == "" && logBuf.Len() > 0 {
+				t.Errorf("unexpected log: %s", logBuf.String())
+			}
+			if tt.wantLog != "" && !strings.Contains(logBuf.String(), tt.wantLog) {
+				t.Errorf("log = %q, want substring %q", logBuf.String(), tt.wantLog)
+			}
+		})
+	}
+}
+
+func TestGetTodo(t *testing.T) {
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		path            string
+		svc             *fakeTodoService
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+		wantLog         string
+		wantGetID       int64
+	}{
+		{
+			name: "found",
+			path: "/api/todos/42",
+			svc: &fakeTodoService{todo: todo.Todo{
+				ID: 42, Title: "buy milk", Description: &memo, DueDate: &due,
+				CreatedAt: createdAt, UpdatedAt: createdAt,
+			}},
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody: `{"id": 42, "title": "buy milk", "description": "memo", "completed": false,
+				"dueDate": "2026-12-31", "createdAt": "2026-01-02T03:04:05Z", "updatedAt": "2026-01-02T03:04:05Z"}`,
+			wantGetID: 42,
+		},
+		{
+			name:            "not found",
+			path:            "/api/todos/999",
+			svc:             &fakeTodoService{err: todo.ErrNotFound},
+			wantStatus:      http.StatusNotFound,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 404, "title": "Not Found", "detail": "todo not found"}`,
+			wantGetID:       999,
+		},
+		{
+			name:            "invalid id",
+			path:            "/api/todos/abc",
+			svc:             &fakeTodoService{},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "invalid request parameter"}`,
+			wantGetID:       0,
+		},
+		{
+			name:            "service error",
+			path:            "/api/todos/1",
+			svc:             &fakeTodoService{err: errors.New("connection refused")},
+			wantStatus:      http.StatusInternalServerError,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 500, "title": "Internal Server Error"}`,
+			wantLog:         "connection refused",
+			wantGetID:       1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			rec := httptest.NewRecorder()
+			var logBuf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+			handler.New(logger, nil, tt.svc).ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tt.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.wantContentType)
+			}
+			assertJSONEqual(t, rec.Body.String(), tt.wantBody)
+			if tt.svc.getID != tt.wantGetID {
+				t.Errorf("getID = %d, want %d", tt.svc.getID, tt.wantGetID)
 			}
 			if tt.wantLog == "" && logBuf.Len() > 0 {
 				t.Errorf("unexpected log: %s", logBuf.String())

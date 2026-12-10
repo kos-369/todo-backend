@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -107,5 +108,43 @@ func TestTodoRepositoryCreate(t *testing.T) {
 	}
 	if len(all) != 2 {
 		t.Fatalf("List() returned %d todos, want 2", len(all))
+	}
+}
+
+func TestTodoRepositoryGet(t *testing.T) {
+	db := testdb.New(t)
+	repo := repository.NewTodoRepository(db)
+	ctx := t.Context()
+
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	created, err := repo.Create(ctx, todo.Todo{
+		Title:       "buy milk",
+		Description: &memo,
+		DueDate:     &due,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("Get(%d) unexpected error: %v", created.ID, err)
+	}
+	if got.ID != created.ID || got.Title != "buy milk" {
+		t.Errorf("Get() = %+v, want ID=%d Title=buy milk", got, created.ID)
+	}
+	if got.Description == nil || *got.Description != memo {
+		t.Errorf("Description = %v, want %q", got.Description, memo)
+	}
+	if got.DueDate == nil || !got.DueDate.Equal(due) {
+		t.Errorf("DueDate = %v, want %v", got.DueDate, due)
+	}
+
+	for _, id := range []int64{999999, 0, -1} {
+		_, err := repo.Get(ctx, id)
+		if !errors.Is(err, todo.ErrNotFound) {
+			t.Errorf("Get(%d) err = %v, want %v", id, err, todo.ErrNotFound)
+		}
 	}
 }
