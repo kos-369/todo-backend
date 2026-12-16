@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -19,61 +21,60 @@ type TodoService interface {
 	Create(ctx context.Context, title string, description *string, dueDate *time.Time) (todo.Todo, error)
 }
 
-// todoHandler implements the todo operations of oapigen.StrictServerInterface.
+// todoHandler implements oapigen.ServerInterface.
 type todoHandler struct {
-	todos TodoService
+	logger *slog.Logger
+	todos  TodoService
 }
 
-func (h *todoHandler) ListTodos(ctx context.Context, _ oapigen.ListTodosRequestObject) (oapigen.ListTodosResponseObject, error) {
-	todos, err := h.todos.List(ctx)
+func (h *todoHandler) ListTodos(w http.ResponseWriter, r *http.Request) {
+	todos, err := h.todos.List(r.Context())
 	if err != nil {
-		return nil, err
+		writeInternalError(w, r, h.logger, err)
+		return
 	}
 	// Non-nil, so an empty list stays [] rather than null in JSON.
 	res := make([]oapigen.Todo, 0, len(todos))
 	for _, t := range todos {
 		res = append(res, toAPITodo(t))
 	}
-	return oapigen.ListTodos200JSONResponse{Todos: res}, nil
+	writeJSON(w, http.StatusOK, oapigen.TodoList{Todos: res})
 }
 
-func (h *todoHandler) GetTodo(ctx context.Context, request oapigen.GetTodoRequestObject) (oapigen.GetTodoResponseObject, error) {
-	t, err := h.todos.Get(ctx, request.ID)
+func (h *todoHandler) GetTodo(w http.ResponseWriter, r *http.Request, id int64) {
+	t, err := h.todos.Get(r.Context(), id)
 	if errors.Is(err, todo.ErrNotFound) {
-		detail := err.Error()
-		return oapigen.GetTodo404ApplicationProblemPlusJSONResponse{
-			Status: http.StatusNotFound,
-			Title:  http.StatusText(http.StatusNotFound),
-			Detail: &detail,
-		}, nil
+		writeProblem(w, http.StatusNotFound, err.Error())
+		return
 	}
 	if err != nil {
-		return nil, err
+		writeInternalError(w, r, h.logger, err)
+		return
 	}
-	return oapigen.GetTodo200JSONResponse(toAPITodo(t)), nil
+	writeJSON(w, http.StatusOK, toAPITodo(t))
 }
 
-func (h *todoHandler) CreateTodo(ctx context.Context, request oapigen.CreateTodoRequestObject) (oapigen.CreateTodoResponseObject, error) {
+func (h *todoHandler) CreateTodo(w http.ResponseWriter, r *http.Request) {
+	var body oapigen.CreateTodoRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
 	var dueDate *time.Time
-	if request.Body.DueDate != nil {
-		d := request.Body.DueDate.Time
+	if body.DueDate != nil {
+		d := body.DueDate.Time
 		dueDate = &d
 	}
-	created, err := h.todos.Create(ctx, request.Body.Title, request.Body.Description, dueDate)
+	created, err := h.todos.Create(r.Context(), body.Title, body.Description, dueDate)
 	if errors.Is(err, todo.ErrInvalidTitle) {
-		detail := err.Error()
-		return oapigen.CreateTodo400ApplicationProblemPlusJSONResponse{
-			ProblemApplicationProblemPlusJSONResponse: oapigen.ProblemApplicationProblemPlusJSONResponse{
-				Status: http.StatusBadRequest,
-				Title:  http.StatusText(http.StatusBadRequest),
-				Detail: &detail,
-			},
-		}, nil
+		writeProblem(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if err != nil {
-		return nil, err
+		writeInternalError(w, r, h.logger, err)
+		return
 	}
-	return oapigen.CreateTodo201JSONResponse(toAPITodo(created)), nil
+	writeJSON(w, http.StatusCreated, toAPITodo(created))
 }
 
 func toAPITodo(t todo.Todo) oapigen.Todo {
