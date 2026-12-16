@@ -1,11 +1,27 @@
 version: 2
 updates:
+  # Version updates: group minor and patch into one PR. Majors stay separate so breaking changes are reviewed one by one.
+  # Security updates: group all fixes into one PR per ecosystem.
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    groups:
+      gomod:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      gomod-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
