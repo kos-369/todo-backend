@@ -1,6 +1,6 @@
 module github.com/kos-369/todo-backend
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
