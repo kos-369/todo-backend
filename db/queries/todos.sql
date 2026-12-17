@@ -11,3 +11,8 @@ WHERE id = ?;
 -- name: CreateTodo :execresult
 INSERT INTO todos (title, description, due_date)
 VALUES (?, ?, ?);
+
+-- name: UpdateTodo :exec
+UPDATE todos
+SET title = ?, description = ?, completed = ?, due_date = ?
+WHERE id = ?;

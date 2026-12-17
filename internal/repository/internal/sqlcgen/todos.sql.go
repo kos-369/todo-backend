@@ -82,3 +82,28 @@ func (q *Queries) ListTodos(ctx context.Context) ([]Todo, error) {
 	}
 	return items, nil
 }
+
+const updateTodo = `-- name: UpdateTodo :exec
+UPDATE todos
+SET title = ?, description = ?, completed = ?, due_date = ?
+WHERE id = ?
+`
+
+type UpdateTodoParams struct {
+	Title       string
+	Description sql.NullString
+	Completed   bool
+	DueDate     sql.NullTime
+	ID          uint64
+}
+
+func (q *Queries) UpdateTodo(ctx context.Context, arg UpdateTodoParams) error {
+	_, err := q.db.ExecContext(ctx, updateTodo,
+		arg.Title,
+		arg.Description,
+		arg.Completed,
+		arg.DueDate,
+		arg.ID,
+	)
+	return err
+}
