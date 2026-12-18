@@ -20,6 +20,10 @@ type fakeTodoRepository struct {
 	getID        int64
 	createCalled bool
 	createArg    todo.Todo
+	updated      todo.Todo
+	updateErr    error // separate from err so Get can succeed while Update fails
+	updateCalled bool
+	updateArg    todo.Todo
 }
 
 func (f fakeTodoRepository) List(context.Context) ([]todo.Todo, error) {
@@ -35,6 +39,12 @@ func (f *fakeTodoRepository) Create(_ context.Context, t todo.Todo) (todo.Todo, 
 	f.createCalled = true
 	f.createArg = t
 	return f.created, f.err
+}
+
+func (f *fakeTodoRepository) Update(_ context.Context, t todo.Todo) (todo.Todo, error) {
+	f.updateCalled = true
+	f.updateArg = t
+	return f.updated, f.updateErr
 }
 
 func TestTodoServiceList(t *testing.T) {
@@ -135,6 +145,72 @@ func TestTodoServiceGet(t *testing.T) {
 		_, err := svc.Get(t.Context(), 999)
 		if !errors.Is(err, todo.ErrNotFound) {
 			t.Errorf("err = %v, want %v", err, todo.ErrNotFound)
+		}
+	})
+}
+
+func TestTodoServiceUpdate(t *testing.T) {
+	memo := "memo"
+	stored := todo.Todo{ID: 42, Title: "buy milk", Description: &memo}
+	complete := todo.Patch{Completed: todo.Change[bool]{Set: true, Value: true}}
+
+	t.Run("applies the patch and saves the todo", func(t *testing.T) {
+		wantArg := todo.Todo{ID: 42, Title: "buy milk", Description: &memo, Completed: true}
+		// UpdatedAt is set by the DB, so it tells the saved todo from the one passed to repository.Update.
+		want := wantArg
+		want.UpdatedAt = time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+		repo := &fakeTodoRepository{todo: stored, updated: want}
+		svc := service.NewTodoService(repo)
+
+		got, err := svc.Update(t.Context(), 42, complete)
+		if err != nil {
+			t.Fatalf("Update() unexpected error: %v", err)
+		}
+		if repo.getID != 42 {
+			t.Errorf("repository.Get id = %d, want 42", repo.getID)
+		}
+		if !reflect.DeepEqual(repo.updateArg, wantArg) {
+			t.Errorf("repository.Update arg = %+v, want %+v", repo.updateArg, wantArg)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Update() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("returns ErrNotFound without saving when the todo does not exist", func(t *testing.T) {
+		repo := &fakeTodoRepository{err: todo.ErrNotFound}
+		svc := service.NewTodoService(repo)
+
+		_, err := svc.Update(t.Context(), 999, complete)
+		if !errors.Is(err, todo.ErrNotFound) {
+			t.Errorf("err = %v, want %v", err, todo.ErrNotFound)
+		}
+		if repo.updateCalled {
+			t.Error("repository.Update was called despite the missing todo")
+		}
+	})
+
+	t.Run("rejects invalid title without saving", func(t *testing.T) {
+		repo := &fakeTodoRepository{todo: stored}
+		svc := service.NewTodoService(repo)
+
+		_, err := svc.Update(t.Context(), 42, todo.Patch{Title: todo.Change[string]{Set: true, Value: "   "}})
+		if !errors.Is(err, todo.ErrInvalidTitle) {
+			t.Errorf("err = %v, want %v", err, todo.ErrInvalidTitle)
+		}
+		if repo.updateCalled {
+			t.Error("repository.Update was called despite invalid title")
+		}
+	})
+
+	t.Run("returns the error from saving", func(t *testing.T) {
+		repoErr := errors.New("connection refused")
+		repo := &fakeTodoRepository{todo: stored, updateErr: repoErr}
+		svc := service.NewTodoService(repo)
+
+		_, err := svc.Update(t.Context(), 42, complete)
+		if !errors.Is(err, repoErr) {
+			t.Errorf("err = %v, want %v", err, repoErr)
 		}
 	})
 }

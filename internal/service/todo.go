@@ -14,6 +14,7 @@ type TodoRepository interface {
 	List(ctx context.Context) ([]todo.Todo, error)
 	Get(ctx context.Context, id int64) (todo.Todo, error)
 	Create(ctx context.Context, t todo.Todo) (todo.Todo, error)
+	Update(ctx context.Context, t todo.Todo) (todo.Todo, error)
 }
 
 // TodoService provides the todo use cases.
@@ -43,4 +44,19 @@ func (s *TodoService) Create(ctx context.Context, title string, description *str
 		return todo.Todo{}, err
 	}
 	return s.repo.Create(ctx, t)
+}
+
+// Update applies p to the todo with the given ID and saves it.
+// It returns todo.ErrNotFound if the todo doesn't exist.
+func (s *TodoService) Update(ctx context.Context, id int64, p todo.Patch) (todo.Todo, error) {
+	current, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return todo.Todo{}, err
+	}
+	updated, err := current.Apply(p)
+	if err != nil {
+		return todo.Todo{}, err
+	}
+	// Get and Update don't share a transaction, so the last of two concurrent updates wins.
+	return s.repo.Update(ctx, updated)
 }
