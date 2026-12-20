@@ -41,6 +41,10 @@ func (f *fakeTodoService) Create(_ context.Context, _ string, _ *string, _ *time
 	return f.created, f.err
 }
 
+func (f *fakeTodoService) Update(_ context.Context, _ int64, _ todo.Patch) (todo.Todo, error) {
+	return f.todo, f.err
+}
+
 func TestListTodos(t *testing.T) {
 	memo := "memo"
 	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)

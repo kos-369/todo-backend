@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/oapi-codegen/nullable"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -45,11 +46,22 @@ type TodoList struct {
 	Todos []Todo `json:"todos"`
 }
 
+// UpdateTodoRequest Omitted fields are left unchanged. null clears description or dueDate.
+type UpdateTodoRequest struct {
+	Completed   *bool                                 `json:"completed,omitempty"`
+	Description nullable.Nullable[string]             `json:"description"`
+	DueDate     nullable.Nullable[openapi_types.Date] `json:"dueDate"`
+	Title       *string                               `json:"title,omitempty"`
+}
+
 // Problem defines model for Problem.
 type Problem = ProblemDetails
 
 // CreateTodoJSONRequestBody defines body for CreateTodo for application/json ContentType.
 type CreateTodoJSONRequestBody = CreateTodoRequest
+
+// UpdateTodoJSONRequestBody defines body for UpdateTodo for application/json ContentType.
+type UpdateTodoJSONRequestBody = UpdateTodoRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -62,6 +74,9 @@ type ServerInterface interface {
 	// GetTodo Get a todo by ID
 	// (GET /api/todos/{id})
 	GetTodo(w http.ResponseWriter, r *http.Request, id int64)
+	// UpdateTodo Update the given fields of a todo
+	// (PATCH /api/todos/{id})
+	UpdateTodo(w http.ResponseWriter, r *http.Request, id int64)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -118,6 +133,32 @@ func (siw *ServerInterfaceWrapper) GetTodo(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTodo(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTodo operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTodo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTodo(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -250,6 +291,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/todos", wrapper.ListTodos)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/todos", wrapper.CreateTodo)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/todos/{id}", wrapper.GetTodo)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/todos/{id}", wrapper.UpdateTodo)
 
 	return m
 }

@@ -19,6 +19,7 @@ type TodoService interface {
 	List(ctx context.Context) ([]todo.Todo, error)
 	Get(ctx context.Context, id int64) (todo.Todo, error)
 	Create(ctx context.Context, title string, description *string, dueDate *time.Time) (todo.Todo, error)
+	Update(ctx context.Context, id int64, p todo.Patch) (todo.Todo, error)
 }
 
 // todoHandler implements oapigen.ServerInterface.
@@ -75,6 +76,53 @@ func (h *todoHandler) CreateTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, toAPITodo(created))
+}
+
+func (h *todoHandler) UpdateTodo(w http.ResponseWriter, r *http.Request, id int64) {
+	var body oapigen.UpdateTodoRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	updated, err := h.todos.Update(r.Context(), id, toPatch(body))
+	if errors.Is(err, todo.ErrInvalidTitle) {
+		writeProblem(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, todo.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		writeInternalError(w, r, h.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toAPITodo(updated))
+}
+
+// toPatch converts the request to a todo.Patch. Omitted fields are left unset.
+func toPatch(body oapigen.UpdateTodoRequest) todo.Patch {
+	var p todo.Patch
+	if body.Title != nil {
+		p.Title = todo.Change[string]{Set: true, Value: *body.Title}
+	}
+	if body.Completed != nil {
+		p.Completed = todo.Change[bool]{Set: true, Value: *body.Completed}
+	}
+	if body.Description.IsSpecified() {
+		p.Description.Set = true
+		// Get fails for null, so Value stays nil and the field is cleared.
+		if v, err := body.Description.Get(); err == nil {
+			p.Description.Value = &v
+		}
+	}
+	if body.DueDate.IsSpecified() {
+		p.DueDate.Set = true
+		if v, err := body.DueDate.Get(); err == nil {
+			p.DueDate.Value = &v.Time
+		}
+	}
+	return p
 }
 
 func toAPITodo(t todo.Todo) oapigen.Todo {
