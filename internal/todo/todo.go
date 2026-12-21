@@ -46,3 +46,37 @@ func ValidateTitle(title string) error {
 	}
 	return nil
 }
+
+// Change is a new value for one field of a Patch. The zero value leaves the field as is.
+type Change[T any] struct {
+	Set   bool // true to replace the field with Value
+	Value T
+}
+
+// Patch lists the fields to change. For Description and DueDate, a nil Value clears the field.
+type Patch struct {
+	Title       Change[string]
+	Description Change[*string]
+	Completed   Change[bool]
+	DueDate     Change[*time.Time]
+}
+
+// Apply returns a copy of t with p applied. The title is validated as in New.
+func (t Todo) Apply(p Patch) (Todo, error) {
+	if p.Title.Set {
+		if err := ValidateTitle(p.Title.Value); err != nil {
+			return Todo{}, err
+		}
+		t.Title = p.Title.Value
+	}
+	if p.Description.Set {
+		t.Description = p.Description.Value
+	}
+	if p.Completed.Set {
+		t.Completed = p.Completed.Value
+	}
+	if p.DueDate.Set {
+		t.DueDate = p.DueDate.Value
+	}
+	return t, nil
+}

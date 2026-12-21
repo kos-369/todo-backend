@@ -25,6 +25,8 @@ type fakeTodoService struct {
 	err          error
 	getID        int64
 	createCalled bool
+	updateID     int64
+	updatePatch  todo.Patch
 }
 
 func (f *fakeTodoService) List(context.Context) ([]todo.Todo, error) {
@@ -39,6 +41,12 @@ func (f *fakeTodoService) Get(_ context.Context, id int64) (todo.Todo, error) {
 func (f *fakeTodoService) Create(_ context.Context, _ string, _ *string, _ *time.Time) (todo.Todo, error) {
 	f.createCalled = true
 	return f.created, f.err
+}
+
+func (f *fakeTodoService) Update(_ context.Context, id int64, p todo.Patch) (todo.Todo, error) {
+	f.updateID = id
+	f.updatePatch = p
+	return f.todo, f.err
 }
 
 func TestListTodos(t *testing.T) {
@@ -282,6 +290,186 @@ func TestGetTodo(t *testing.T) {
 			}
 			if tt.wantLog != "" && !strings.Contains(logBuf.String(), tt.wantLog) {
 				t.Errorf("log = %q, want substring %q", logBuf.String(), tt.wantLog)
+			}
+		})
+	}
+}
+
+func TestUpdateTodo(t *testing.T) {
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	updatedAt := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		path            string
+		body            string
+		svc             *fakeTodoService
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+		wantLog         string
+		wantUpdateID    int64 // 0 means the service must not be called
+	}{
+		{
+			name: "updated",
+			path: "/api/todos/42",
+			body: `{"completed": true}`,
+			svc: &fakeTodoService{todo: todo.Todo{
+				ID: 42, Title: "buy milk", Description: &memo, Completed: true, DueDate: &due,
+				CreatedAt: createdAt, UpdatedAt: updatedAt,
+			}},
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody: `{"id": 42, "title": "buy milk", "description": "memo", "completed": true,
+						"dueDate": "2026-12-31", "createdAt": "2026-01-02T03:04:05Z", "updatedAt": "2026-02-03T04:05:06Z"}`,
+			wantUpdateID: 42,
+		},
+		{
+			name:            "invalid title",
+			path:            "/api/todos/42",
+			body:            `{"title": "   "}`,
+			svc:             &fakeTodoService{err: todo.ErrInvalidTitle},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "title must be 1 to 255 characters"}`,
+			wantUpdateID:    42,
+		},
+		{
+			name:            "invalid JSON",
+			path:            "/api/todos/42",
+			body:            `{invalid`,
+			svc:             &fakeTodoService{},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "invalid request body"}`,
+		},
+		{
+			name:            "invalid date",
+			path:            "/api/todos/42",
+			body:            `{"dueDate": "2026/12/31"}`,
+			svc:             &fakeTodoService{},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "invalid request body"}`,
+		},
+		{
+			name:            "invalid id",
+			path:            "/api/todos/abc",
+			body:            `{"completed": true}`,
+			svc:             &fakeTodoService{},
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 400, "title": "Bad Request", "detail": "invalid request parameter"}`,
+		},
+		{
+			name:            "not found",
+			path:            "/api/todos/999",
+			body:            `{"completed": true}`,
+			svc:             &fakeTodoService{err: todo.ErrNotFound},
+			wantStatus:      http.StatusNotFound,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 404, "title": "Not Found", "detail": "todo not found"}`,
+			wantUpdateID:    999,
+		},
+		{
+			name:            "service error",
+			path:            "/api/todos/42",
+			body:            `{"completed": true}`,
+			svc:             &fakeTodoService{err: errors.New("connection refused")},
+			wantStatus:      http.StatusInternalServerError,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"status": 500, "title": "Internal Server Error"}`,
+			wantLog:         "connection refused",
+			wantUpdateID:    42,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPatch, tt.path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			var logBuf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+			handler.New(logger, nil, tt.svc).ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tt.wantContentType {
+				t.Errorf("Content-Type = %q, want = %q", got, tt.wantContentType)
+			}
+			assertJSONEqual(t, rec.Body.String(), tt.wantBody)
+			if tt.svc.updateID != tt.wantUpdateID {
+				t.Errorf("updateID = %d, want %d", tt.svc.updateID, tt.wantUpdateID)
+			}
+			if tt.wantLog == "" && logBuf.Len() > 0 {
+				t.Errorf("unexpected log: %s", logBuf.String())
+			}
+			if tt.wantLog != "" && !strings.Contains(logBuf.String(), tt.wantLog) {
+				t.Errorf("log = %q, want substring %q", logBuf.String(), tt.wantLog)
+			}
+		})
+	}
+}
+
+// TestUpdateTodoPatch checks that omitted, null, and set fields reach the service as different changes.
+func TestUpdateTodoPatch(t *testing.T) {
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		body string
+		want todo.Patch
+	}{
+		{
+			name: "omitted",
+			body: `{}`,
+			want: todo.Patch{},
+		},
+		{
+			name: "null",
+			body: `{"description": null, "dueDate": null}`,
+			want: todo.Patch{
+				Description: todo.Change[*string]{Set: true},
+				DueDate:     todo.Change[*time.Time]{Set: true},
+			},
+		},
+		{
+			name: "values",
+			body: `{"title": "buy milk", "description": "memo", "completed": true, "dueDate": "2026-12-31"}`,
+			want: todo.Patch{
+				Title:       todo.Change[string]{Set: true, Value: "buy milk"},
+				Description: todo.Change[*string]{Set: true, Value: &memo},
+				Completed:   todo.Change[bool]{Set: true, Value: true},
+				DueDate:     todo.Change[*time.Time]{Set: true, Value: &due},
+			},
+		},
+		{
+			name: "completed false",
+			body: `{"completed": false}`,
+			want: todo.Patch{Completed: todo.Change[bool]{Set: true}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPatch, "/api/todos/42", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			svc := &fakeTodoService{}
+
+			handler.New(slog.New(slog.DiscardHandler), nil, svc).ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+			}
+			if !reflect.DeepEqual(svc.updatePatch, tt.want) {
+				t.Errorf("patch = %+v, want %+v", svc.updatePatch, tt.want)
 			}
 		})
 	}

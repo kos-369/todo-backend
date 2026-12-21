@@ -148,3 +148,58 @@ func TestTodoRepositoryGet(t *testing.T) {
 		}
 	}
 }
+
+func TestTodoRepositoryUpdate(t *testing.T) {
+	db := testdb.New(t)
+	repo := repository.NewTodoRepository(db)
+	ctx := t.Context()
+
+	memo := "memo"
+	due := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	created, err := repo.Create(ctx, todo.Todo{Title: "buy milk", Description: &memo, DueDate: &due})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Change every editable field: set a new description and clear the due date.
+	newMemo := "new memo"
+	want := created
+	want.Title = "buy bread"
+	want.Description = &newMemo
+	want.Completed = true
+	want.DueDate = nil
+
+	got, err := repo.Update(ctx, want)
+	if err != nil {
+		t.Fatalf("Update() unexpected error: %v", err)
+	}
+	if got.Title != "buy bread" || !got.Completed {
+		t.Errorf("Update() = %+v, want Title=buy bread Completed=true", got)
+	}
+	if got.Description == nil || *got.Description != newMemo {
+		t.Errorf("Description = %v, want %q", got.Description, newMemo)
+	}
+	if got.DueDate != nil {
+		t.Errorf("DueDate = %v, want nil", got.DueDate)
+	}
+	if !got.CreatedAt.Equal(created.CreatedAt) {
+		t.Errorf("CreatedAt = %v, want unchanged %v", got.CreatedAt, created.CreatedAt)
+	}
+	if !got.UpdatedAt.After(created.UpdatedAt) {
+		t.Errorf("UpdatedAt = %v, want after %v", got.UpdatedAt, created.UpdatedAt)
+	}
+
+	// Saving the same values changes no row; it must still succeed.
+	if _, err := repo.Update(ctx, got); err != nil {
+		t.Errorf("Update() with unchanged values: unexpected error: %v", err)
+	}
+
+	for _, id := range []int64{999999, 0, -1} {
+		missing := want
+		missing.ID = id
+		_, err := repo.Update(ctx, missing)
+		if !errors.Is(err, todo.ErrNotFound) {
+			t.Errorf("Update(ID=%d) err = %v, want %v", id, err, todo.ErrNotFound)
+		}
+	}
+}
